@@ -184,6 +184,10 @@
       <label>GitHub Fine-grained Token (pocketdarkness-lang/bgisk-504)</label>
       <input id="ghTokenInput" type="password" placeholder="github_pat_...">
     </div>
+    <div class="field">
+      <label>Ваш Telegram ID (для защиты от чужих сообщений)</label>
+      <input id="adminIdInput" type="text" inputmode="numeric" placeholder="Например: 123456789">
+    </div>
     <div id="adminMsg" style="font-size:12px; color:var(--muted); margin-top:6px;"></div>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="closeAdmin()">Закрыть</button>
@@ -410,6 +414,7 @@ function handleClockTap() {
 function openAdmin() {
   document.getElementById("tgTokenInput").value = localStorage.getItem("tg_bot_token") || "";
   document.getElementById("ghTokenInput").value = localStorage.getItem("gh_pat_token") || "";
+  document.getElementById("adminIdInput").value = localStorage.getItem("tg_admin_id") || "";
   document.getElementById("adminMsg").textContent = "";
   document.getElementById("adminModal").classList.remove("hidden");
 }
@@ -421,10 +426,13 @@ function closeAdmin() {
 function saveAdmin() {
   const tg = document.getElementById("tgTokenInput").value.trim();
   const gh = document.getElementById("ghTokenInput").value.trim();
+  const adminId = document.getElementById("adminIdInput").value.trim();
   if (tg) localStorage.setItem("tg_bot_token", tg);
   else localStorage.removeItem("tg_bot_token");
   if (gh) localStorage.setItem("gh_pat_token", gh);
   else localStorage.removeItem("gh_pat_token");
+  if (adminId) localStorage.setItem("tg_admin_id", adminId);
+  else localStorage.removeItem("tg_admin_id");
   document.getElementById("adminMsg").textContent = "✅ Сохранено! Теперь можно нажать 🔄.";
   setTimeout(closeAdmin, 800);
 }
@@ -450,6 +458,7 @@ async function fetchCloudData() {
 async function syncTelegramToGitHub() {
   const tgToken = localStorage.getItem("tg_bot_token");
   const ghToken = localStorage.getItem("gh_pat_token");
+  const allowedAdminId = (localStorage.getItem("tg_admin_id") || "").trim();
   const badge = document.getElementById("cloudStatus");
   if (!tgToken || !ghToken) {
     openAdmin();
@@ -472,6 +481,12 @@ async function syncTelegramToGitHub() {
         if (upd.update_id >= maxUpdateId) maxUpdateId = upd.update_id + 1;
         const msg = upd.message || upd.channel_post;
         if (!msg || !msg.text) return;
+
+        // Ignore messages not from the specified admin Telegram ID
+        if (allowedAdminId && (!msg.from || String(msg.from.id) !== allowedAdminId)) {
+          return;
+        }
+
         const text = msg.text.trim();
         if (text.startsWith("/")) return;
 
@@ -780,10 +795,11 @@ function renderSchedule() {
   const listEl = document.getElementById("lessonList");
   let html = "";
   let lunchInserted = false;
-  const showLunch = (selectedDay >= 1 && selectedDay <= 5 && selectedDay !== 4);
+  const hasLunch = (selectedDay >= 1 && selectedDay <= 5 && selectedDay !== 4);
 
   sortedNums.forEach(num => {
-    if (showLunch && !lunchInserted && num > 5) {
+    // Insert lunch banner after 5th lesson on Mon, Tue, Wed, Fri
+    if (hasLunch && !lunchInserted && num > 5) {
       html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`;
       lunchInserted = true;
     }
@@ -823,7 +839,7 @@ function renderSchedule() {
     `;
   });
 
-  if (showLunch && !lunchInserted) {
+  if (hasLunch && !lunchInserted) {
     html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`;
   }
 
