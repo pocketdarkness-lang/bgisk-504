@@ -19,7 +19,13 @@ jobs:
           python3 - << 'PY'
           import os, json, subprocess, re
 
-          t = os.environ.get("T", "").strip()
+          raw = "".join(os.environ.get("T", "").split())
+          m_t = re.search(r"(\d+:[A-Za-z0-9_-]+)", raw)
+          if m_t:
+              t = m_t.group(1)
+          else:
+              m_part = re.search(r"([A-Za-z0-9_-]{30,})", raw)
+              t = "8894614713:" + m_part.group(1) if m_part else ""
           a = os.environ.get("A", "").strip()
           u = os.environ.get("U", "").strip() or "https://t.me"
 
