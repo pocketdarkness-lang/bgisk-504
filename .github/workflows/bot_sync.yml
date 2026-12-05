@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Process Telegram Updates
         env:
-          T: ${{ secrets.TG_BOT_TOKEN }}
+          T: ${{ secrets.BOT_KEY }}
           A: ${{ secrets.ADMIN_ID }}
           U: ${{ secrets.MINI_APP_URL }}
         run: |
