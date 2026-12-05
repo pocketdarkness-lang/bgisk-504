@@ -1,0 +1,152 @@
+name: Telegram Bot Sync 24/7
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Process Telegram Updates
+        env:
+          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          ADMIN_ID: ${{ secrets.ADMIN_ID }}
+          APP_URL: ${{ secrets.MINI_APP_URL }}
+        run: |
+          python3 - << 'PY'
+          import os, json, urllib.request, re
+
+          token = os.environ.get("TG_TOKEN", "").strip()
+          admin_id = os.environ.get("ADMIN_ID", "").strip()
+          app_url = os.environ.get("APP_URL", "https://t.me").strip()
+          if not token: exit(0)
+
+          def tg(method, payload=None):
+              url = f"https://telegram.org{token}/{method}"
+              req = urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None, headers={"Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=15) as r:
+                  return json.loads(r.read().decode())
+
+          data = {"reps": {}, "text": "", "allowed": [], "offset": 0}
+          if os.path.exists("data.json"):
+              try:
+                  with open("data.json", "r", encoding="utf-8") as f:
+                      loaded = json.load(f)
+                      data.update(loaded)
+              except Exception: pass
+
+          data["allowed"] = [str(x) for x in data.get("allowed", [])]
+          offset = int(data.get("offset", 0))
+          res = tg("getUpdates", {"offset": offset})
+          if not res.get("ok"): exit(0)
+
+          def panel_kb(is_owner):
+              rows = [
+                  [{"text": "📝 Внести замену", "callback_data": "help_rep"}, {"text": "📢 Объявление", "callback_data": "help_news"}],
+                  [{"text": "🗑 Сбросить всё", "callback_data": "reset_all"}]
+              ]
+              if is_owner:
+                  rows.append([{"text": "👥 Доступы (Белый список)", "callback_data": "access_menu"}])
+              rows.append([{"text": "📅 Открыть Mini App", "url": app_url}])
+              return {"inline_keyboard": rows}
+
+          for upd in res.get("result", []):
+              offset = max(offset, upd["update_id"] + 1)
+              cb = upd.get("callback_query")
+              if cb:
+                  uid = str(cb["from"]["id"])
+                  cid = cb["message"]["chat"]["id"]
+                  mid = cb["message"]["message_id"]
+                  cdata = cb.get("data", "")
+                  is_owner = (admin_id and uid == admin_id)
+                  is_allowed = is_owner or (uid in data["allowed"])
+                  tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
+                  if not is_allowed: continue
+                  if cdata == "help_rep":
+                      tg("sendMessage", {"chat_id": cid, "text": "📝 Отправьте замену в формате:\nпн 3 Математика 15\n(можно несколько строк сразу)"})
+                  elif cdata == "help_news":
+                      tg("sendMessage", {"chat_id": cid, "text": "📢 Отправьте текст объявления одним сообщением — оно появится в синей плашке сверху."})
+                  elif cdata == "reset_all":
+                      data["reps"], data["text"] = {}, ""
+                      tg("sendMessage", {"chat_id": cid, "text": "✅ Все замены и объявления сброшены."})
+                  elif cdata == "access_menu" and is_owner:
+                      btns = [[{"text": f"❌ Удалить {x}", "callback_data": f"del_{x}"}] for x in data["allowed"]]
+                      btns.append([{"text": "🔙 Назад в панель", "callback_data": "back_panel"}])
+                      lst = ", ".join(data["allowed"]) if data["allowed"] else "пусто"
+                      tg("editMessageText", {"chat_id": cid, "message_id": mid, "text": f"👥 Белый список ID: {lst}\n\nЧтобы добавить человека, отправьте:\nдобавить 123456789", "reply_markup": {"inline_keyboard": btns}})
+                  elif cdata.startswith("del_") and is_owner:
+                      tid = cdata[4:]
+                      data["allowed"] = [x for x in data["allowed"] if x != tid]
+                      tg("sendMessage", {"chat_id": cid, "text": f"🗑 ID {tid} удалён из белого списка."})
+                  elif cdata == "back_panel":
+                      tg("editMessageText", {"chat_id": cid, "message_id": mid, "text": "🛠 Панель управления БГИСК 504:", "reply_markup": panel_kb(is_owner)})
+                  continue
+
+              msg = upd.get("message") or upd.get("channel_post")
+              if not msg or not msg.get("text"): continue
+              uid = str(msg["from"]["id"]) if msg.get("from") else ""
+              cid = msg["chat"]["id"]
+              text = msg["text"].strip()
+              is_owner = (admin_id and uid == admin_id)
+              is_allowed = is_owner or (not admin_id) or (uid in data["allowed"])
+
+              if not is_allowed:
+                  tg("sendMessage", {
+                      "chat_id": cid,
+                      "text": "Привет! 👋 Этот бот принимает команды только от администраторов группы 504.\n\nАктуальное расписание пар, звонков, замены и автобусы доступны в нашем мини-приложении по кнопке ниже 👇",
+                      "reply_markup": {"inline_keyboard": [[{"text": "📅 Открыть расписание 504", "url": app_url}]]}
+                  })
+                  continue
+
+              if text.lower() in ["/start", "/panel", "панель", "меню"]:
+                  tg("sendMessage", {"chat_id": cid, "text": "🛠 Панель управления БГИСК 504:", "reply_markup": panel_kb(is_owner)})
+                  continue
+
+              if is_owner and re.match(r"^добавить\s+\d+$", text, re.I):
+                  tid = text.split()[1]
+                  if tid not in data["allowed"]: data["allowed"].append(tid)
+                  tg("sendMessage", {"chat_id": cid, "text": f"✅ ID {tid} добавлен в белый список."})
+                  continue
+
+              if is_owner and re.match(r"^удалить\s+\d+$", text, re.I):
+                  tid = text.split()[1]
+                  data["allowed"] = [x for x in data["allowed"] if x != tid]
+                  tg("sendMessage", {"chat_id": cid, "text": f"🗑 ID {tid} удалён из белого списка."})
+                  continue
+
+              if text.lower() == "сброс":
+                  data["reps"], data["text"] = {}, ""
+                  tg("sendMessage", {"chat_id": cid, "text": "✅ Расписание сброшено к базовому."})
+                  continue
+
+              day_map = {"пн": "1", "вт": "2", "ср": "3", "чт": "4", "пт": "5", "сб": "6"}
+              parsed = False
+              for line in text.split("\n"):
+                  parts = line.strip().split()
+                  if len(parts) >= 3 and parts[0].lower() in day_map and parts[1].isdigit():
+                      d, n = day_map[parts[0].lower()], parts[1]
+                      rest = parts[2:]
+                      r, s = "", ""
+                      if len(rest) > 1 and (re.match(r"^\d", rest[-1]) or rest[-1].lower() in ["с.з.", "маст."]):
+                          r = rest.pop()
+                      s = " ".join(rest)
+                      data["reps"].setdefault(d, {})[n] = {"s": s, "r": r}
+                      parsed = True
+              if not parsed:
+                  data["text"] = text
+              tg("sendMessage", {"chat_id": cid, "text": "✅ Изменения сохранены в облако!"})
+
+          data["offset"] = offset
+          with open("data.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          PY
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add data.json
+          git diff --staged --quiet || git commit -m "Bot auto-sync"
+          git push
