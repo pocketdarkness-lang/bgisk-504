@@ -17,23 +17,18 @@ jobs:
           U: ${{ secrets.MINI_APP_URL }}
         run: |
           python3 - << 'PY'
-          import os, json, urllib.request, re
+          import os, json, subprocess, re
 
-          t = re.sub(r"\s+", "", os.environ.get("T", ""))
-          a = re.sub(r"\D+", "", os.environ.get("A", ""))
+          t = os.environ.get("T", "").strip()
+          a = os.environ.get("A", "").strip()
           u = os.environ.get("U", "").strip() or "https://t.me"
 
-          if ":" not in t:
-              print("Token format error")
-              exit(1)
-
           def tg(m, p=None):
-              req = urllib.request.Request(
-                  f"https://telegram.org{t}/{m}",
-                  data=json.dumps(p).encode() if p else None,
-                  headers={"Content-Type": "application/json"}
-              )
-              return json.loads(urllib.request.urlopen(req).read().decode())
+              cmd = ["curl", "-s", "-X", "POST", f"https://telegram.org{t}/{m}", "-H", "Content-Type: application/json"]
+              if p:
+                  cmd += ["-d", json.dumps(p)]
+              out = subprocess.check_output(cmd).decode("utf-8")
+              return json.loads(out)
 
           data = json.load(open("data.json", encoding="utf-8")) if os.path.exists("data.json") else {"reps": {}, "text": "", "allowed": [], "offset": 0}
           data["allowed"] = [str(x) for x in data.get("allowed", [])]
