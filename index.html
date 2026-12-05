@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>БГИСК 504 — Расписание и Автобусы</title>
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+<style>
+  :root {
+    --bg: #09090b;
+    --card: #121215;
+    --card-border: #27272a;
+    --text: #fafafa;
+    --muted: #a1a1aa;
+    --accent: #3b82f6;
+    --accent-bg: rgba(59, 130, 246, 0.14);
+    --green: #22c55e;
+    --green-bg: rgba(34, 197, 94, 0.14);
+    --yellow: #eab308;
+    --yellow-bg: rgba(234, 179, 8, 0.14);
+    --red: #ef4444;
+    --red-bg: rgba(239, 68, 68, 0.14);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+  body { background: var(--bg); color: var(--text); padding: 14px; max-width: 480px; margin: 0 auto; padding-bottom: 40px; }
+
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .title-wrap h1 { font-size: 19px; font-weight: 700; letter-spacing: -0.3px; }
+  .title-wrap p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .header-right { display: flex; align-items: center; gap: 8px; }
+  .clock { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; padding: 4px 8px; border-radius: 10px; background: var(--card); border: 1px solid var(--card-border); }
+  .icon-btn { background: var(--card); border: 1px solid var(--card-border); color: var(--text); width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 15px; transition: 0.15s; }
+  .icon-btn:active { transform: scale(0.94); }
+  .hidden { display: none !important; }
+
+  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 18px; padding: 14px; margin-bottom: 14px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+  .card-title { font-size: 15px; font-weight: 600; }
+
+  .badge { font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+  .badge-work { background: #1e1e24; color: #d4d4d8; border: 1px solid #3f3f46; }
+  .badge-wknd { background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
+  .badge-cloud { background: var(--green-bg); color: var(--green); border: 1px solid rgba(34, 197, 94, 0.3); }
+  .badge-cache { background: var(--yellow-bg); color: var(--yellow); border: 1px solid rgba(234, 179, 8, 0.3); }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: 1; text-align: center; padding: 8px 10px; border-radius: 11px; background: #18181b; border: 1px solid var(--card-border); color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s; white-space: nowrap; }
+  .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* Bus filter pills */
+  .filter-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; scrollbar-width: none; }
+  .filter-row::-webkit-scrollbar { display: none; }
+  .pill { padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #18181b; border: 1px solid var(--card-border); color: var(--muted); cursor: pointer; white-space: nowrap; transition: 0.15s; }
+  .pill.active { background: var(--accent-bg); color: var(--accent); border-color: rgba(59, 130, 246, 0.45); }
+
+  /* Bus rows */
+  .bus-list { display: flex; flex-direction: column; gap: 8px; }
+  .bus-item { display: flex; justify-content: space-between; align-items: center; background: #18181b; border: 1px solid #232329; padding: 10px 12px; border-radius: 13px; }
+  .bus-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .bus-num { min-width: 42px; height: 32px; padding: 0 8px; border-radius: 9px; background: #27272a; color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .bus-info { min-width: 0; }
+  .bus-time-exact { font-size: 14px; font-weight: 600; color: var(--text); }
+  .bus-note { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+
+  .bus-min { font-size: 13px; font-weight: 700; padding: 6px 11px; border-radius: 11px; white-space: nowrap; flex-shrink: 0; }
+  .min-green { background: var(--green-bg); color: var(--green); border: 1px solid rgba(34, 197, 94, 0.3); }
+  .min-yellow { background: var(--yellow-bg); color: var(--yellow); border: 1px solid rgba(234, 179, 8, 0.35); }
+  .min-red { background: var(--red-bg); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.35); }
+
+  .map-btn { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 10px; padding: 10px; border-radius: 12px; background: #18181b; border: 1px solid var(--card-border); color: var(--text); text-decoration: none; font-size: 13px; font-weight: 600; transition: 0.15s; }
+  .map-btn:active { background: #222226; }
+
+  /* Bell countdown */
+  .bell-banner { background: #18181b; border: 1px solid #27272a; border-radius: 12px; padding: 9px 12px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+  .bell-status { color: var(--muted); font-weight: 500; }
+  .bell-timer { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent); background: var(--accent-bg); padding: 3px 8px; border-radius: 8px; }
+
+  .info-banner { background: var(--accent-bg); border: 1px solid rgba(59, 130, 246, 0.35); color: #93c5fd; padding: 10px 12px; border-radius: 12px; font-size: 13px; margin-bottom: 10px; line-height: 1.4; }
+
+  /* Lessons */
+  .lesson-list { display: flex; flex-direction: column; gap: 8px; }
+  .lesson-item { display: flex; justify-content: space-between; align-items: center; background: #18181b; border: 1px solid #232329; padding: 10px 12px; border-radius: 13px; gap: 10px; }
+  .lesson-item.now { border-color: var(--accent); background: rgba(59, 130, 246, 0.08); }
+  .lesson-item.replaced { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.06); }
+  .lesson-left { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+  .lesson-num { width: 26px; height: 26px; border-radius: 8px; background: #27272a; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
+  .lesson-item.now .lesson-num { background: var(--accent); color: #fff; }
+  .lesson-main { min-width: 0; }
+  .lesson-subj { font-size: 14px; font-weight: 600; color: var(--text); word-break: break-word; }
+  .lesson-time { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .lesson-old { font-size: 11px; color: var(--red); margin-top: 3px; font-weight: 500; }
+  .lesson-right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+  .room-badge { font-size: 12px; font-weight: 700; background: #27272a; color: #e4e4e7; padding: 4px 9px; border-radius: 8px; }
+  .tag-now { font-size: 10px; font-weight: 700; background: var(--accent); color: #fff; padding: 2px 6px; border-radius: 6px; }
+  .tag-rep { font-size: 10px; font-weight: 700; background: var(--red-bg); color: var(--red); border: 1px solid rgba(239, 68, 68, 0.35); padding: 2px 6px; border-radius: 6px; }
+
+  .lunch-row { text-align: center; font-size: 11px; font-weight: 600; color: var(--muted); background: #141417; border: 1px dashed #27272a; padding: 6px; border-radius: 10px; }
+
+  /* Admin modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.75); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+  .modal { background: var(--card); border: 1px solid var(--card-border); border-radius: 18px; padding: 16px; width: 100%; max-width: 400px; }
+  .modal h3 { font-size: 16px; margin-bottom: 10px; }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input { width: 100%; background: #18181b; border: 1px solid var(--card-border); color: var(--text); padding: 10px; border-radius: 10px; font-size: 13px; outline: none; }
+  .modal-actions { display: flex; gap: 8px; margin-top: 12px; }
+  .btn { flex: 1; padding: 10px; border-radius: 10px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-secondary { background: #27272a; color: var(--text); }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="title-wrap">
+    <h1>БГИСК • Группа 504</h1>
+    <p id="dateStr">Загрузка даты...</p>
+  </div>
+  <div class="header-right">
+    <button id="syncBtn" class="icon-btn hidden" title="Синхронизировать с Telegram в GitHub" onclick="syncTelegramToGitHub()">🔄</button>
+    <button id="gearBtn" class="icon-btn hidden" title="Настройки админа" onclick="openAdmin()">⚙️</button>
+    <div id="clock" class="clock" onclick="handleClockTap()">00:00</div>
+  </div>
+</div>
+
+<!-- BUSES CARD -->
+<div class="card">
+  <div class="card-head">
+    <div class="card-title">🚌 Ост. Строительный колледж</div>
+    <span id="busDayBadge" class="badge badge-work">Будни (Пн–Пт)</span>
+  </div>
+
+  <div class="tabs">
+    <div id="stopTab0" class="tab active" onclick="setStop(0)">Парковая / Центр</div>
+    <div id="stopTab1" class="tab" onclick="setStop(1)">На Западный</div>
+  </div>
+
+  <div id="busFilterRow" class="filter-row"></div>
+  <div id="busList" class="bus-list"></div>
+
+  <a class="map-btn" href="https://yandex.by/maps/20729/bobruisk/?azimuth=6.253863775746083&ll=29.172279%2C53.170175&z=18" target="_blank" rel="noopener">
+    📍 Просмотреть остановки вручную
+  </a>
+</div>
+
+<!-- SCHEDULE CARD -->
+<div class="card">
+  <div class="card-head">
+    <div class="card-title">📚 Расписание занятий</div>
+    <span id="cloudStatus" class="badge badge-cache">Загрузка...</span>
+  </div>
+
+  <div id="bellBanner" class="bell-banner">
+    <span id="bellStatus" class="bell-status">Проверка звонков...</span>
+    <span id="bellTimer" class="bell-timer">--:--</span>
+  </div>
+
+  <div id="infoBanner" class="info-banner hidden"></div>
+
+  <div class="tabs" id="dayTabs">
+    <div class="tab" data-day="1" onclick="setDay(1)">Пн</div>
+    <div class="tab" data-day="2" onclick="setDay(2)">Вт</div>
+    <div class="tab" data-day="3" onclick="setDay(3)">Ср</div>
+    <div class="tab" data-day="4" onclick="setDay(4)">Чт</div>
+    <div class="tab" data-day="5" onclick="setDay(5)">Пт</div>
+    <div class="tab" data-day="6" onclick="setDay(6)">Сб</div>
+  </div>
+
+  <div id="lessonList" class="lesson-list"></div>
+</div>
+
+<!-- ADMIN MODAL -->
+<div id="adminModal" class="modal-bg hidden">
+  <div class="modal">
+    <h3>⚙️ Панель администратора 504</h3>
+    <div class="field">
+      <label>Telegram Bot Token (от @BotFather)</label>
+      <input id="tgTokenInput" type="password" placeholder="8894614713:AAH...">
+    </div>
+    <div class="field">
+      <label>GitHub Fine-grained Token (pocketdarkness-lang/bgisk-504)</label>
+      <input id="ghTokenInput" type="password" placeholder="github_pat_...">
+    </div>
+    <div id="adminMsg" style="font-size:12px; color:var(--muted); margin-top:6px;"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeAdmin()">Закрыть</button>
+      <button class="btn btn-primary" onclick="saveAdmin()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Telegram Mini App safe init
+window.addEventListener('DOMContentLoaded', () => {
+  try {
+    if (window.Telegram && window.Telegram.WebApp) {
+      const tg = window.Telegram.WebApp;
+      tg.ready();
+      tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor('#09090b');
+      if (tg.setBackgroundColor) tg.setBackgroundColor('#09090b');
+    }
+  } catch (e) {}
+});
+
+// ==================== EXACT DATA FROM OFFICIAL DOCS ====================
+
+// Bells (Weekday right col for 504, Saturday bottom table for 504)
+const BELLS_WEEKDAY = {
+  1: ["08:15", "09:00"],
+  2: ["09:10", "09:55"],
+  3: ["10:05", "10:50"],
+  4: ["11:00", "11:45"],
+  5: ["11:55", "12:40"],
+  // Lunch 12:40 - 13:35
+  6: ["13:35", "14:20"],
+  7: ["14:30", "15:15"],
+  8: ["15:25", "16:10"],
+  9: ["16:20", "17:05"],
+  10: ["17:15", "18:00"]
+};
+
+const BELLS_SATURDAY = {
+  1: ["08:15", "09:00"],
+  2: ["09:10", "09:55"],
+  3: ["10:05", "10:50"],
+  4: ["11:00", "11:45"],
+  5: ["11:55", "12:40"],
+  6: ["12:50", "13:35"],
+  7: ["13:45", "14:30"]
+};
+
+// Exact Schedule for Group 504 (II course, I semester 2026/2027)
+const SCHEDULE = {
+  1: [ // Понедельник
+    { n: 1, s: "СТ (обл.пл.)", r: "46" },
+    { n: 2, s: "СТ (обл.пл.)", r: "46" },
+    { n: 3, s: "Рус.лит", r: "44" },
+    { n: 4, s: "Физика", r: "32" },
+    { n: 5, s: "ОТ", r: "46" },
+    { n: 6, s: "Математика", r: "15" },
+    { n: 7, s: "Кураторский час", r: "13" }
+  ],
+  2: [ // Вторник
+    { n: 1, s: "ФКиЗ", r: "с.з." },
+    { n: 2, s: "Математика", r: "15" },
+    { n: 3, s: "Обществоведение", r: "14" },
+    { n: 4, s: "Биология", r: "41" },
+    { n: 5, s: "Биология", r: "41" }
+  ],
+  3: [ // Среда
+    { n: 1, s: "ФКиЗ", r: "с.з." },
+    { n: 2, s: "Химия", r: "41" },
+    { n: 3, s: "ЭТ", r: "42" },
+    { n: 4, s: "СТ (бет., пл)", r: "42" },
+    { n: 5, s: "Рус.яз", r: "44" },
+    { n: 6, s: "ДП", r: "12" },
+    { n: 7, s: "Химия", r: "41" }
+  ],
+  4: [ // Четверг (Производственное обучение 2 смены)
+    { n: 1, s: "Производственное обучение (1 смена)", r: "маст.", customTime: ["08:00", "14:00"] },
+    { n: 2, s: "Производственное обучение (2 смена)", r: "маст.", customTime: ["14:00", "20:00"] }
+  ],
+  5: [ // Пятница
+    { n: 1, s: "Информационный час", r: "13" },
+    { n: 2, s: "МВ", r: "42" },
+    { n: 3, s: "ФКиЗ", r: "с.з." },
+    { n: 4, s: "Бел.яз", r: "34" },
+    { n: 5, s: "Бел.лит", r: "34" },
+    { n: 6, s: "Анг.яз/Нем.яз", r: "33/43" }
+  ],
+  6: [ // Суббота
+    { n: 1, s: "Физика", r: "32" },
+    { n: 2, s: "Физика", r: "32" },
+    { n: 3, s: "Математика", r: "15" },
+    { n: 4, s: "Математика", r: "15" },
+    { n: 5, s: "История Беларуси в кон-те всем истории", r: "14" },
+    { n: 6, s: "История Беларуси в кон-те всем истории", r: "14" }
+  ]
+};
+
+// Exact Bus Timetables from photos of stop "Строительный колледж"
+// Stop 0: Парковая / Центр (image 1)
+// Stop 1: На Западный (image 2)
+const BUS_DATA = {
+  0: {
+    work: [
+      { num: "1а", dest: "Тепличный комбинат", times: ["20:37", "21:32", "22:22", "23:22", "00:19"] },
+      { num: "3а", dest: "ул. Ульяновская — ул. Куйбышева", times: ["07:18"] },
+      { num: "8а", dest: "ул. Парковая (* до о.п. Дзержинского)", times: [
+        "05:18*", "05:51", "06:36", "06:58", "07:21", "08:06", "08:28", "08:51*", "09:36", "09:58*",
+        "10:41", "11:41", "12:11", "13:11*", "13:41*", "14:39", "15:01", "15:45", "16:09", "16:31",
+        "17:13", "17:39", "17:58*", "18:48", "19:09", "19:36", "20:09*", "21:05*", "22:23*", "23:33*"
+      ]},
+      { num: "9", dest: "ул. Дзержинского", times: [
+        "05:47", "06:01", "06:15", "06:31", "06:57", "07:25", "08:07", "08:21", "08:35", "09:17",
+        "09:31", "09:45", "10:59", "12:09", "13:19", "14:37", "15:13", "15:47", "16:23", "16:57",
+        "17:39", "18:04", "18:47", "19:14", "20:27", "21:32", "22:42"
+      ]},
+      { num: "18д", dest: "Микрорайон №6", times: ["05:39", "05:59"] },
+      { num: "22", dest: "ул. Наумова", times: ["16:33", "17:22", "18:23"] },
+      { num: "25", dest: "Микрорайон «Западный»", times: [
+        "07:24 (до о.п. Госпиталь)", "08:27", "09:27", "11:12", "12:17", "13:07", "14:17", "15:17",
+        "16:12 (до о.п. Госпиталь)", "17:19"
+      ]},
+      { num: "75", dest: "Микрорайон №6", times: ["05:40", "06:32", "06:47", "07:14", "07:34", "08:07", "16:37", "17:41"] }
+    ],
+    wknd: [
+      { num: "1а", dest: "Тепличный комбинат", times: ["22:42", "23:37", "00:27 (до о.п. Тепличный к-т)"] },
+      { num: "1г", dest: "р-к «Еловики»", times: ["06:34"] },
+      { num: "8а", dest: "ул. Парковая (* до о.п. Дзержинского)", times: [
+        "05:18*", "05:47*", "06:12*", "06:32*", "06:57*", "07:22*", "07:42*", "08:07*", "08:32",
+        "08:52*", "09:17*", "10:02*", "10:35", "11:02", "11:35", "12:07", "12:37", "13:07", "13:37",
+        "14:07", "14:55", "15:07", "15:40", "16:25", "17:10", "17:55", "18:37*", "19:44*", "20:12*",
+        "20:57*", "21:24*", "22:44*"
+      ]},
+      { num: "9", dest: "ул. Дзержинского", times: [
+        "07:07", "08:17", "09:27", "11:07", "12:17", "13:27", "14:47", "15:57", "17:07", "18:42",
+        "19:47", "21:12", "22:22", "23:27"
+      ]}
+    ]
+  },
+  1: {
+    work: [
+      { num: "22", dest: "ул. Наумова", times: ["06:27", "07:27", "08:27"] },
+      { num: "1", dest: "Микрорайон «Западный»", times: ["08:29 (до «Еловики»)", "15:13", "17:51 (до «Западного»)"] },
+      { num: "1а", dest: "Микрорайон «Западный»", times: ["21:26", "22:16", "23:03 (до о.п. Семисалова)", "00:16", "00:33 (до о.п. Орловского)", "01:01"] },
+      { num: "8а", dest: "Микрорайон «Западный»", times: [
+        "06:25", "06:47", "07:10", "07:55", "08:17", "08:40", "09:25", "09:47", "10:30", "11:30",
+        "12:00", "13:00", "13:30", "14:00", "14:15", "14:28", "14:50", "15:13", "15:35", "15:58",
+        "16:20", "17:05", "17:28", "17:50", "18:13", "18:35", "18:58", "19:25", "19:40", "20:03",
+        "20:40", "20:53", "22:03", "23:23", "01:38"
+      ]},
+      { num: "9", dest: "Микрорайон «Западный»", times: [
+        "06:20", "06:51", "07:02", "07:16", "07:58", "08:26", "09:08", "09:22", "09:36", "10:50",
+        "12:00", "13:10", "14:28", "15:04", "15:38", "16:14", "16:48", "17:30", "17:58", "18:39",
+        "19:10", "20:24", "21:29", "22:33"
+      ]},
+      { num: "75", dest: "Поликлиника №4", times: ["06:15", "07:11", "07:52", "08:44", "14:12 (до АП №1)", "17:24", "18:17"] },
+      { num: "76", dest: "Приберезинская / Микрорайон №6", times: [
+        "07:49", "08:41", "09:07", "09:31", "09:57", "10:21", "10:47", "11:37", "12:17", "12:27",
+        "13:07", "13:17", "13:57", "14:25", "15:07", "15:15", "15:57", "16:12", "16:47", "17:00",
+        "17:37", "18:27", "18:36 (до А/В)", "19:17 (до о.п. Семисалова)"
+      ]},
+      { num: "25", dest: "Микрорайон «Западный»", times: [
+        "08:22", "09:18", "10:18", "12:08", "13:03", "13:54", "15:08", "16:03", "17:08", "18:08"
+      ]}
+    ],
+    wknd: [
+      { num: "1а", dest: "Микрорайон «Западный»", times: ["07:06", "23:31", "00:22", "01:06"] },
+      { num: "8а", dest: "Микрорайон «Западный»", times: [
+        "06:26", "06:51", "07:16", "07:36", "08:01", "08:26", "08:46", "09:11", "09:53", "10:26",
+        "10:56", "11:26", "11:58", "12:28", "12:58", "13:28", "13:58", "14:46", "14:58", "15:31",
+        "16:16", "16:34", "17:01", "17:46", "18:31", "19:39", "20:06", "20:51", "21:17", "22:38"
+      ]},
+      { num: "9", dest: "Микрорайон «Западный»", times: [
+        "08:08", "09:18", "11:00", "12:08", "13:18", "14:36", "15:48", "16:58", "18:35", "19:41",
+        "20:44", "22:13", "23:23"
+      ]},
+      { num: "18б", dest: "Микрорайон №6", times: ["07:00"] },
+      { num: "76", dest: "Приберезинская / Микрорайон №6", times: [
+        "07:49", "08:41", "09:07", "09:31", "09:57", "10:21", "10:47", "11:37", "12:17", "12:27",
+        "13:07", "13:17", "13:57", "14:25", "15:07", "15:15", "15:57", "16:12", "16:47", "17:00",
+        "17:37", "18:27", "18:36 (до А/В)", "19:17 (до о.п. Семисалова)"
+      ]},
+      { num: "25", dest: "Микрорайон «Западный»", times: [
+        "08:22", "09:18", "10:18", "12:08", "13:03", "13:54", "15:08", "16:03", "17:08", "18:08"
+      ]}
+    ]
+  }
+};
+
+// ==================== STATE & CLOUD ====================
+const GH_OWNER = "pocketdarkness-lang";
+const GH_REPO = "bgisk-504";
+const GH_PATH = "data.json";
+
+let currentStop = 0;
+let selectedRoutes = JSON.parse(localStorage.getItem("selected_routes_504") || "{}");
+let selectedDay = new Date().getDay();
+if (selectedDay === 0) selectedDay = 1; // Sunday -> show Monday
+
+let cloudData = JSON.parse(localStorage.getItem("cached_504_data") || '{"reps":{},"text":""}');
+let tapCount = 0, tapTimer = null;
+
+function initAdminUI() {
+  const tgToken = localStorage.getItem("tg_bot_token");
+  const ghToken = localStorage.getItem("gh_pat_token");
+  if (tgToken || ghToken || window.location.search.includes("admin=1")) {
+    document.getElementById("gearBtn").classList.remove("hidden");
+    document.getElementById("syncBtn").classList.remove("hidden");
+  }
+}
+
+function handleClockTap() {
+  tapCount++;
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => { tapCount = 0; }, 1500);
+  if (tapCount >= 5) {
+    tapCount = 0;
+    document.getElementById("gearBtn").classList.remove("hidden");
+    document.getElementById("syncBtn").classList.remove("hidden");
+    openAdmin();
+  }
+}
+
+function openAdmin() {
+  document.getElementById("tgTokenInput").value = localStorage.getItem("tg_bot_token") || "";
+  document.getElementById("ghTokenInput").value = localStorage.getItem("gh_pat_token") || "";
+  document.getElementById("adminMsg").textContent = "";
+  document.getElementById("adminModal").classList.remove("hidden");
+}
+
+function closeAdmin() {
+  document.getElementById("adminModal").classList.add("hidden");
+}
+
+function saveAdmin() {
+  const tg = document.getElementById("tgTokenInput").value.trim();
+  const gh = document.getElementById("ghTokenInput").value.trim();
+  if (tg) localStorage.setItem("tg_bot_token", tg);
+  else localStorage.removeItem("tg_bot_token");
+  if (gh) localStorage.setItem("gh_pat_token", gh);
+  else localStorage.removeItem("gh_pat_token");
+  document.getElementById("adminMsg").textContent = "✅ Сохранено! Теперь можно нажать 🔄.";
+  setTimeout(closeAdmin, 800);
+}
+
+async function fetchCloudData() {
+  const badge = document.getElementById("cloudStatus");
+  try {
+    const url = `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/${GH_PATH}?t=${Date.now()}`;
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const json = await res.json();
+    cloudData = { reps: json.reps || {}, text: json.text || "" };
+    localStorage.setItem("cached_504_data", JSON.stringify(cloudData));
+    badge.textContent = "Облако ✅";
+    badge.className = "badge badge-cloud";
+  } catch (e) {
+    badge.textContent = "Офлайн-кэш";
+    badge.className = "badge badge-cache";
+  }
+  renderSchedule();
+}
+
+async function syncTelegramToGitHub() {
+  const tgToken = localStorage.getItem("tg_bot_token");
+  const ghToken = localStorage.getItem("gh_pat_token");
+  const badge = document.getElementById("cloudStatus");
+  if (!tgToken || !ghToken) {
+    openAdmin();
+    return;
+  }
+  badge.textContent = "Синхронизация...";
+  badge.className = "badge badge-cache";
+
+  try {
+    const offset = parseInt(localStorage.getItem("tg_offset") || "0", 10);
+    const tgRes = await fetch(`https://api.telegram.org/bot${tgToken}/getUpdates?offset=${offset}`);
+    const tgJson = await tgRes.json();
+    if (!tgJson.ok) throw new Error("Ошибка Telegram API");
+
+    let updated = false;
+    let maxUpdateId = offset;
+
+    if (tgJson.result && tgJson.result.length > 0) {
+      tgJson.result.forEach(upd => {
+        if (upd.update_id >= maxUpdateId) maxUpdateId = upd.update_id + 1;
+        const msg = upd.message || upd.channel_post;
+        if (!msg || !msg.text) return;
+        const text = msg.text.trim();
+        if (text.startsWith("/")) return;
+
+        if (text.toLowerCase() === "сброс") {
+          cloudData = { reps: {}, text: "" };
+          updated = true;
+          return;
+        }
+
+        const dayMap = { "пн": 1, "вт": 2, "ср": 3, "чт": 4, "пт": 5, "сб": 6 };
+        const lines = text.split("\n");
+        let parsedAny = false;
+
+        lines.forEach(line => {
+          const parts = line.trim().split(/\s+/);
+          if (parts.length >= 3 && dayMap[parts[0].toLowerCase()]) {
+            const d = dayMap[parts[0].toLowerCase()];
+            const n = parseInt(parts[1], 10);
+            if (n >= 1 && n <= 10) {
+              const rest = parts.slice(2);
+              let r = "", s = "";
+              const last = rest[rest.length - 1];
+              if (rest.length > 1 && (/^\d/.test(last) || ["с.з.", "маст."].includes(last.toLowerCase()))) {
+                r = rest.pop();
+                s = rest.join(" ");
+              } else {
+                s = rest.join(" ");
+              }
+              if (!cloudData.reps[d]) cloudData.reps[d] = {};
+              cloudData.reps[d][n] = { s, r };
+              parsedAny = true;
+            }
+          }
+        });
+
+        if (!parsedAny) {
+          cloudData.text = text;
+        }
+        updated = true;
+      });
+      localStorage.setItem("tg_offset", String(maxUpdateId));
+    }
+
+    if (updated) {
+      // Get current SHA of data.json
+      const apiUrl = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${GH_PATH}`;
+      const getFile = await fetch(apiUrl, {
+        headers: { "Authorization": `Bearer ${ghToken}`, "Accept": "application/vnd.github+json" }
+      });
+      const fileInfo = await getFile.json();
+      const sha = fileInfo.sha;
+
+      const contentStr = JSON.stringify(cloudData, null, 2);
+      const b64 = btoa(unescape(encodeURIComponent(contentStr)));
+
+      const putRes = await fetch(apiUrl, {
+        method: "PUT",
+        headers: {
+          "Authorization": `Bearer ${ghToken}`,
+          "Accept": "application/vnd.github+json",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          message: "Update 504 schedule",
+          content: b64,
+          sha: sha
+        })
+      });
+      if (!putRes.ok) throw new Error("GitHub PUT " + putRes.status);
+      localStorage.setItem("cached_504_data", JSON.stringify(cloudData));
+    }
+
+    badge.textContent = "Облако ✅";
+    badge.className = "badge badge-cloud";
+    renderSchedule();
+  } catch (err) {
+    badge.textContent = "Ошибка синхр.";
+    badge.className = "badge badge-cache";
+    alert("Ошибка синхронизации: " + err.message);
+  }
+}
+
+// ==================== RENDER BUSES ====================
+function setStop(idx) {
+  currentStop = idx;
+  document.getElementById("stopTab0").classList.toggle("active", idx === 0);
+  document.getElementById("stopTab1").classList.toggle("active", idx === 1);
+  renderBuses();
+}
+
+function toggleRouteFilter(num) {
+  const key = `${currentStop}_${num}`;
+  if (num === "ALL") {
+    selectedRoutes[currentStop] = [];
+  } else {
+    if (!selectedRoutes[currentStop]) selectedRoutes[currentStop] = [];
+    const arr = selectedRoutes[currentStop];
+    const i = arr.indexOf(num);
+    if (i >= 0) arr.splice(i, 1);
+    else arr.push(num);
+  }
+  localStorage.setItem("selected_routes_504", JSON.stringify(selectedRoutes));
+  renderBuses();
+}
+
+function renderBuses() {
+  const now = new Date();
+  const day = now.getDay();
+  const isWknd = (day === 0 || day === 6);
+
+  const dayBadge = document.getElementById("busDayBadge");
+  if (isWknd) {
+    dayBadge.textContent = "Выходные (Сб–Вс)";
+    dayBadge.className = "badge badge-wknd";
+  } else {
+    dayBadge.textContent = "Будни (Пн–Пт)";
+    dayBadge.className = "badge badge-work";
+  }
+
+  const routes = BUS_DATA[currentStop][isWknd ? "wknd" : "work"];
+  const activeFilter = selectedRoutes[currentStop] || [];
+
+  // Render filter pills
+  const filterRow = document.getElementById("busFilterRow");
+  let pillsHtml = `<div class="pill ${activeFilter.length === 0 ? 'active' : ''}" onclick="toggleRouteFilter('ALL')">Все</div>`;
+  routes.forEach(r => {
+    const isAct = activeFilter.includes(r.num);
+    pillsHtml += `<div class="pill ${isAct ? 'active' : ''}" onclick="toggleRouteFilter('${r.num}')">${r.num}</div>`;
+  });
+  filterRow.innerHTML = pillsHtml;
+
+  // Calculate upcoming departures
+  const curMins = now.getHours() * 60 + now.getMinutes();
+  let upcoming = [];
+
+  routes.forEach(r => {
+    if (activeFilter.length > 0 && !activeFilter.includes(r.num)) return;
+    r.times.forEach(tStr => {
+      const mMatch = tStr.match(/^(\d{1,2}):(\d{2})(.*)$/);
+      if (!mMatch) return;
+      let hh = parseInt(mMatch[1], 10);
+      const mm = parseInt(mMatch[2], 10);
+      const extra = mMatch[3].trim();
+
+      let depMins = hh * 60 + mm;
+      // Handle after-midnight departures (00:xx, 01:xx) when it's evening
+      if (hh < 4 && curMins > 18 * 60) {
+        depMins += 24 * 60;
+      }
+      const diff = depMins - curMins;
+      if (diff >= 0 && diff <= 240) {
+        const cleanTime = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        upcoming.push({
+          num: r.num,
+          dest: extra ? `${r.dest} • ${extra}` : r.dest,
+          time: cleanTime,
+          diff: diff
+        });
+      }
+    });
+  });
+
+  upcoming.sort((a, b) => a.diff - b.diff);
+  const top = upcoming.slice(0, 6);
+
+  const listEl = document.getElementById("busList");
+  if (top.length === 0) {
+    listEl.innerHTML = `<div style="text-align:center; color:var(--muted); font-size:13px; padding:12px;">Ближайших рейсов в течение 4 часов нет</div>`;
+    return;
+  }
+
+  listEl.innerHTML = top.map(b => {
+    let badgeClass = "min-green";
+    let label = `через ${b.diff} мин`;
+    if (b.diff === 0) {
+      badgeClass = "min-red";
+      label = "прибывает";
+    } else if (b.diff <= 7) {
+      badgeClass = "min-yellow";
+    }
+    return `
+      <div class="bus-item">
+        <div class="bus-left">
+          <div class="bus-num">${b.num}</div>
+          <div class="bus-info">
+            <div class="bus-time-exact">${b.time}</div>
+            <div class="bus-note">${b.dest}</div>
+          </div>
+        </div>
+        <div class="bus-min ${badgeClass}">${label}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+// ==================== RENDER SCHEDULE & BELL TIMER ====================
+function setDay(d) {
+  selectedDay = d;
+  renderSchedule();
+}
+
+function parseHm(hm) {
+  const [h, m] = hm.split(":").map(Number);
+  return h * 60 + m;
+}
+
+function formatCountdown(secLeft) {
+  if (secLeft < 0) secLeft = 0;
+  const h = Math.floor(secLeft / 3600);
+  const m = Math.floor((secLeft % 3600) / 60);
+  const s = secLeft % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function updateBellCountdown() {
+  const now = new Date();
+  const realDay = now.getDay();
+  const statusEl = document.getElementById("bellStatus");
+  const timerEl = document.getElementById("bellTimer");
+
+  if (realDay === 0) {
+    statusEl.textContent = "Сегодня воскресенье — выходной";
+    timerEl.textContent = "Отдых";
+    return;
+  }
+
+  const curSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const lessons = SCHEDULE[realDay] || [];
+  const bells = (realDay === 6) ? BELLS_SATURDAY : BELLS_WEEKDAY;
+
+  // Build intervals for today's actual lessons
+  let intervals = [];
+  lessons.forEach(l => {
+    const tPair = l.customTime || bells[l.n];
+    if (tPair) {
+      intervals.push({
+        n: l.n,
+        s: (cloudData.reps[realDay] && cloudData.reps[realDay][l.n]) ? cloudData.reps[realDay][l.n].s : l.s,
+        start: parseHm(tPair[0]) * 60,
+        end: parseHm(tPair[1]) * 60
+      });
+    }
+  });
+
+  if (intervals.length === 0) {
+    statusEl.textContent = "Занятий нет";
+    timerEl.textContent = "--:--";
+    return;
+  }
+
+  if (curSec < intervals[0].start) {
+    statusEl.textContent = `До начала ${intervals[0].n} урока (${intervals[0].s})`;
+    timerEl.textContent = formatCountdown(intervals[0].start - curSec);
+    return;
+  }
+
+  for (let i = 0; i < intervals.length; i++) {
+    const cur = intervals[i];
+    if (curSec >= cur.start && curSec < cur.end) {
+      statusEl.textContent = `Идёт ${cur.n} урок • до звонка:`;
+      timerEl.textContent = formatCountdown(cur.end - curSec);
+      return;
+    }
+    if (i + 1 < intervals.length) {
+      const next = intervals[i + 1];
+      if (curSec >= cur.end && curSec < next.start) {
+        const isLunch = (realDay !== 6 && realDay !== 4 && cur.n === 5 && next.n === 6);
+        statusEl.textContent = isLunch ? `🍽 Обед • до 6 урока:` : `🔔 Перемена • до ${next.n} урока:`;
+        timerEl.textContent = formatCountdown(next.start - curSec);
+        return;
+      }
+    }
+  }
+
+  statusEl.textContent = "Занятия на сегодня окончены";
+  timerEl.textContent = "Готово";
+}
+
+function renderSchedule() {
+  document.querySelectorAll("#dayTabs .tab").forEach(t => {
+    t.classList.toggle("active", parseInt(t.dataset.day, 10) === selectedDay);
+  });
+
+  const infoEl = document.getElementById("infoBanner");
+  if (cloudData.text) {
+    infoEl.textContent = "📢 " + cloudData.text;
+    infoEl.classList.remove("hidden");
+  } else {
+    infoEl.classList.add("hidden");
+  }
+
+  const now = new Date();
+  const realDay = now.getDay();
+  const curMins = now.getHours() * 60 + now.getMinutes();
+
+  const baseList = SCHEDULE[selectedDay] || [];
+  const dayReps = cloudData.reps[selectedDay] || {};
+  const bells = (selectedDay === 6) ? BELLS_SATURDAY : BELLS_WEEKDAY;
+
+  // Merge base lessons with any replacement lesson numbers
+  const lessonNums = new Set(baseList.map(x => x.n));
+  Object.keys(dayReps).forEach(k => lessonNums.add(parseInt(k, 10)));
+  const sortedNums = Array.from(lessonNums).sort((a, b) => a - b);
+
+  const listEl = document.getElementById("lessonList");
+  let html = "";
+  let lunchInserted = false;
+  const showLunch = (selectedDay >= 1 && selectedDay <= 5 && selectedDay !== 4);
+
+  sortedNums.forEach(num => {
+    if (showLunch && !lunchInserted && num > 5) {
+      html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`;
+      lunchInserted = true;
+    }
+
+    const orig = baseList.find(x => x.n === num);
+    const rep = dayReps[num];
+    const tPair = (orig && orig.customTime) ? orig.customTime : bells[num];
+    const timeStr = tPair ? `${tPair[0]} – ${tPair[1]}` : "";
+
+    let isNow = false;
+    if (realDay === selectedDay && tPair) {
+      const sM = parseHm(tPair[0]);
+      const eM = parseHm(tPair[1]);
+      if (curMins >= sM && curMins < eM) isNow = true;
+    }
+
+    const subj = rep ? rep.s : (orig ? orig.s : "");
+    const room = rep ? (rep.r || "—") : (orig ? (orig.r || "—") : "—");
+    const oldText = (rep && orig) ? `вместо: ${orig.s}${orig.r ? ` (${orig.r})` : ""}` : (rep && !orig ? "вместо: окна" : "");
+
+    html += `
+      <div class="lesson-item ${isNow ? 'now' : ''} ${rep ? 'replaced' : ''}">
+        <div class="lesson-left">
+          <div class="lesson-num">${num}</div>
+          <div class="lesson-main">
+            <div class="lesson-subj">${subj}</div>
+            <div class="lesson-time">${timeStr}</div>
+            ${oldText ? `<div class="lesson-old">${oldText}</div>` : ""}
+          </div>
+        </div>
+        <div class="lesson-right">
+          <span class="room-badge">${room}</span>
+          ${isNow ? `<span class="tag-now">СЕЙЧАС</span>` : ""}
+          ${rep ? `<span class="tag-rep">ЗАМЕНА</span>` : ""}
+        </div>
+      </div>
+    `;
+  });
+
+  if (showLunch && !lunchInserted) {
+    html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`;
+  }
+
+  listEl.innerHTML = html;
+}
+
+// ==================== CLOCK & INIT ====================
+function tick() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  document.getElementById("clock").textContent = `${hh}:${mm}`;
+
+  const days = ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"];
+  const months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  document.getElementById("dateStr").textContent = `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]}`;
+
+  updateBellCountdown();
+}
+
+initAdminUI();
+tick();
+renderBuses();
+renderSchedule();
+fetchCloudData();
+
+setInterval(tick, 1000);
+setInterval(renderBuses, 30000);
+setInterval(renderSchedule, 30000);
+</script>
+</body>
+</html>
