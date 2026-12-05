@@ -30,7 +30,7 @@ jobs:
           u = os.environ.get("U", "").strip() or "https://t.me"
 
           def tg(m, p=None):
-              cmd = ["curl", "-s", "-X", "POST", f"https://telegram.org{t}/{m}", "-H", "Content-Type: application/json"]
+              cmd = ["curl", "-s", "-X", "POST", f"https://api.telegram.org/bot{t}/{m}", "-H", "Content-Type: application/json"]
               if p:
                   cmd += ["-d", json.dumps(p)]
               out = subprocess.check_output(cmd).decode("utf-8")
