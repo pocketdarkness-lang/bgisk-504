@@ -11,16 +11,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Process Telegram Updates
+        env:
+          RAW_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          RAW_ADMIN: ${{ secrets.ADMIN_ID }}
+          RAW_URL: ${{ secrets.MINI_APP_URL }}
         run: |
           python3 - << 'PY'
           import os, json, urllib.request, re
 
-          token = "".join("""${{ secrets.TG_BOT_TOKEN }}""".split())
-          admin_id = "".join("""${{ secrets.ADMIN_ID }}""".split())
-          app_url = "".join("""${{ secrets.MINI_APP_URL }}""".split()) or "https://t.me"
+          m_tok = re.search(r"\d{7,12}:[A-Za-z0-9_-]{30,}", os.environ.get("RAW_TOKEN", ""))
+          token = m_tok.group(0) if m_tok else ""
 
-          if not token or ":" not in token:
-              print("ERROR: Token is empty or missing colon")
+          m_adm = re.search(r"\d{5,15}", os.environ.get("RAW_ADMIN", ""))
+          admin_id = m_adm.group(0) if m_adm else ""
+
+          m_url = re.search(r"https://[^\s\"']+", os.environ.get("RAW_URL", ""))
+          app_url = m_url.group(0) if m_url else "https://t.me"
+
+          if not token:
+              print("ERROR: Valid token not found in TG_BOT_TOKEN secret")
               exit(1)
 
           def tg(method, payload=None):
