@@ -793,7 +793,7 @@ function renderSchedule() {
   const sortedNums = Array.from(lessonNums).sort((a, b) => a - b);
 
   const listEl = document.getElementById("lessonList");
-  let html = "";
+  let html = ""; window._lunchDone = false;
   let lunchInserted = false;
   const hasLunch = (selectedDay >= 1 && selectedDay <= 5 && selectedDay !== 4);
 
@@ -843,6 +843,7 @@ function renderSchedule() {
     html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`;
   }
 
+  if (selectedDay >= 1 && selectedDay <= 5 && selectedDay !== 4 && !window._lunchDone) { html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`; }
   listEl.innerHTML = html;
 }
 
