@@ -16,64 +16,94 @@ jobs:
           A: ${{ secrets.ADMIN_ID }}
           U: ${{ secrets.MINI_APP_URL }}
         run: |
-          python3 -c '
+          python3 - << 'PY'
           import os, json, urllib.request, re
+
           t = re.sub(r"\s+", "", os.environ.get("T", ""))
           a = re.sub(r"\D+", "", os.environ.get("A", ""))
           u = os.environ.get("U", "").strip() or "https://t.me"
+
           if ":" not in t:
               print("Token format error")
               exit(1)
+
           def tg(m, p=None):
-              req = urllib.request.Request(f"https://telegram.org{t}/{m}", data=json.dumps(p).encode() if p else None, headers={"Content-Type": "application/json"})
+              req = urllib.request.Request(
+                  f"https://telegram.org{t}/{m}",
+                  data=json.dumps(p).encode() if p else None,
+                  headers={"Content-Type": "application/json"}
+              )
               return json.loads(urllib.request.urlopen(req).read().decode())
-          data = json.load(open("data.json")) if os.path.exists("data.json") else {"reps": {}, "text": "", "allowed": [], "offset": 0}
+
+          data = json.load(open("data.json", encoding="utf-8")) if os.path.exists("data.json") else {"reps": {}, "text": "", "allowed": [], "offset": 0}
+          data["allowed"] = [str(x) for x in data.get("allowed", [])]
           res = tg("getUpdates", {"offset": data.get("offset", 0)})
+
           for upd in res.get("result", []):
               data["offset"] = upd["update_id"] + 1
               m = upd.get("message") or upd.get("callback_query")
-              if not m: continue
+              if not m:
+                  continue
               uid = str(m["from"]["id"])
               cid = m["chat"]["id"] if "chat" in m else m["message"]["chat"]["id"]
               txt = m.get("text", "") or m.get("data", "")
-              if uid != a and uid not in data.get("allowed", []):
-                  tg("sendMessage", {"chat_id": cid, "text": "Привет! Расписание группы 504 доступно в приложении 👇", "reply_markup": {"inline_keyboard": [[{"text": "📅 Открыть расписание", "url": u}]]}})
+
+              if uid != a and uid not in data["allowed"]:
+                  tg("sendMessage", {
+                      "chat_id": cid,
+                      "text": "Привет! 👋 Этот бот принимает команды только от администраторов группы 504.\n\nАктуальное расписание пар, звонков, замены и автобусы доступны в нашем мини-приложении 👇",
+                      "reply_markup": {"inline_keyboard": [[{"text": "📅 Открыть расписание 504", "url": u}]]}
+                  })
                   continue
+
               if txt in ["/start", "/panel"]:
-                  kb = [[{"text": "📝 Замена", "callback_data": "h_rep"}, {"text": "📢 Инфо", "callback_data": "h_inf"}], [{"text": "🗑 Сброс", "callback_data": "rst"}]]
-                  if uid == a: kb.append([{"text": "👥 Доступы", "callback_data": "acc"}])
-                  tg("sendMessage", {"chat_id": cid, "text": "🛠 Панель управления 504:", "reply_markup": {"inline_keyboard": kb}})
-              elif txt == "h_rep": tg("sendMessage", {"chat_id": cid, "text": "Формат: пн 3 Математика 15"})
-              elif txt == "h_inf": tg("sendMessage", {"chat_id": cid, "text": "Пришлите текст объявления"})
+                  kb = [
+                      [{"text": "📝 Замена", "callback_data": "h_rep"}, {"text": "📢 Объявление", "callback_data": "h_inf"}],
+                      [{"text": "🗑 Сброс", "callback_data": "rst"}]
+                  ]
+                  if uid == a:
+                      kb.append([{"text": "👥 Доступы", "callback_data": "acc"}])
+                  kb.append([{"text": "📅 Открыть Mini App", "url": u}])
+                  tg("sendMessage", {"chat_id": cid, "text": "🛠 Панель управления БГИСК 504:", "reply_markup": {"inline_keyboard": kb}})
+              elif txt == "h_rep":
+                  tg("sendMessage", {"chat_id": cid, "text": "Формат замены:\nпн 3 Математика 15"})
+              elif txt == "h_inf":
+                  tg("sendMessage", {"chat_id": cid, "text": "Пришлите текст объявления одним сообщением"})
               elif txt == "rst":
                   data["reps"], data["text"] = {}, ""
-                  tg("sendMessage", {"chat_id": cid, "text": "✅ Сброшено"})
+                  tg("sendMessage", {"chat_id": cid, "text": "✅ Все замены и объявления сброшены"})
               elif txt == "acc" and uid == a:
-                  tg("sendMessage", {"chat_id": cid, "text": f"Белый список: {data.get(\"allowed\", [])}\nПишите: добавить ID или удалить ID"})
-              elif uid == a and txt.startswith("добавить "):
+                  lst = ", ".join(data["allowed"]) if data["allowed"] else "пусто"
+                  tg("sendMessage", {"chat_id": cid, "text": f"👥 Белый список: {lst}\n\nЧтобы добавить: добавить ID\nЧтобы удалить: удалить ID"})
+              elif uid == a and txt.lower().startswith("добавить "):
                   nid = txt.split()[1]
-                  if nid not in data.setdefault("allowed", []): data["allowed"].append(nid)
-                  tg("sendMessage", {"chat_id": cid, "text": f"✅ {nid} добавлен"})
-              elif uid == a and txt.startswith("удалить "):
+                  if nid not in data["allowed"]:
+                      data["allowed"].append(nid)
+                  tg("sendMessage", {"chat_id": cid, "text": f"✅ ID {nid} добавлен в белый список"})
+              elif uid == a and txt.lower().startswith("удалить "):
                   nid = txt.split()[1]
-                  if nid in data.get("allowed", []): data["allowed"].remove(nid)
-                  tg("sendMessage", {"chat_id": cid, "text": f"🗑 {nid} удален"})
-              elif txt == "сброс":
+                  if nid in data["allowed"]:
+                      data["allowed"].remove(nid)
+                  tg("sendMessage", {"chat_id": cid, "text": f"🗑 ID {nid} удалён из белого списка"})
+              elif txt.lower() == "сброс":
                   data["reps"], data["text"] = {}, ""
                   tg("sendMessage", {"chat_id": cid, "text": "✅ Сброшено"})
               else:
-                  d_map = {"пн":"1","вт":"2","ср":"3","чт":"4","пт":"5","сб":"6"}
+                  d_map = {"пн": "1", "вт": "2", "ср": "3", "чт": "4", "пт": "5", "сб": "6"}
                   ok = False
                   for line in txt.split("\n"):
                       p = line.split()
-                      if len(p)>=3 and p[0].lower() in d_map and p[1].isdigit():
-                          r = p.pop() if len(p)>3 and (p[-1][0].isdigit() or p[-1] in ["с.з.","маст."]) else ""
-                          data.setdefault("reps",{}).setdefault(d_map[p[0].lower()],{})[p[1]] = {"s": " ".join(p[2:]), "r": r}
+                      if len(p) >= 3 and p[0].lower() in d_map and p[1].isdigit():
+                          r = p.pop() if len(p) > 3 and (p[-1][0].isdigit() or p[-1].lower() in ["с.з.", "маст."]) else ""
+                          data.setdefault("reps", {}).setdefault(d_map[p[0].lower()], {})[p[1]] = {"s": " ".join(p[2:]), "r": r}
                           ok = True
-                  if not ok: data["text"] = txt
+                  if not ok:
+                      data["text"] = txt
                   tg("sendMessage", {"chat_id": cid, "text": "✅ Обновлено!"})
-          json.dump(data, open("data.json", "w"), ensure_ascii=False, indent=2)
-          '
+
+          with open("data.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          PY
       - name: Commit
         run: |
           git config user.name "bot"
