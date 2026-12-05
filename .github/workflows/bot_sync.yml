@@ -11,37 +11,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Process Telegram Updates
-        env:
-          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          ADMIN_ID: ${{ secrets.ADMIN_ID }}
-          APP_URL: ${{ secrets.MINI_APP_URL }}
         run: |
           python3 - << 'PY'
           import os, json, urllib.request, re
 
-          token = os.environ.get("TG_TOKEN", "").strip()
-          admin_id = os.environ.get("ADMIN_ID", "").strip()
-          app_url = os.environ.get("APP_URL", "https://t.me").strip()
-          if not token: exit(0)
+          token = "".join("""${{ secrets.TG_BOT_TOKEN }}""".split())
+          admin_id = "".join("""${{ secrets.ADMIN_ID }}""".split())
+          app_url = "".join("""${{ secrets.MINI_APP_URL }}""".split()) or "https://t.me"
+
+          if not token or ":" not in token:
+              print("ERROR: Token is empty or missing colon")
+              exit(1)
 
           def tg(method, payload=None):
               url = f"https://telegram.org{token}/{method}"
-              req = urllib.request.Request(url, data=json.dumps(payload).encode() if payload else None, headers={"Content-Type": "application/json"})
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode("utf-8") if payload else None,
+                  headers={"Content-Type": "application/json"}
+              )
               with urllib.request.urlopen(req, timeout=15) as r:
-                  return json.loads(r.read().decode())
+                  return json.loads(r.read().decode("utf-8"))
 
           data = {"reps": {}, "text": "", "allowed": [], "offset": 0}
           if os.path.exists("data.json"):
               try:
                   with open("data.json", "r", encoding="utf-8") as f:
-                      loaded = json.load(f)
-                      data.update(loaded)
-              except Exception: pass
+                      data.update(json.load(f))
+              except Exception:
+                  pass
 
           data["allowed"] = [str(x) for x in data.get("allowed", [])]
           offset = int(data.get("offset", 0))
           res = tg("getUpdates", {"offset": offset})
-          if not res.get("ok"): exit(0)
+          if not res.get("ok"):
+              exit(0)
 
           def panel_kb(is_owner):
               rows = [
@@ -64,7 +68,8 @@ jobs:
                   is_owner = (admin_id and uid == admin_id)
                   is_allowed = is_owner or (uid in data["allowed"])
                   tg("answerCallbackQuery", {"callback_query_id": cb["id"]})
-                  if not is_allowed: continue
+                  if not is_allowed:
+                      continue
                   if cdata == "help_rep":
                       tg("sendMessage", {"chat_id": cid, "text": "📝 Отправьте замену в формате:\nпн 3 Математика 15\n(можно несколько строк сразу)"})
                   elif cdata == "help_news":
@@ -86,7 +91,8 @@ jobs:
                   continue
 
               msg = upd.get("message") or upd.get("channel_post")
-              if not msg or not msg.get("text"): continue
+              if not msg or not msg.get("text"):
+                  continue
               uid = str(msg["from"]["id"]) if msg.get("from") else ""
               cid = msg["chat"]["id"]
               text = msg["text"].strip()
@@ -107,7 +113,8 @@ jobs:
 
               if is_owner and re.match(r"^добавить\s+\d+$", text, re.I):
                   tid = text.split()[1]
-                  if tid not in data["allowed"]: data["allowed"].append(tid)
+                  if tid not in data["allowed"]:
+                      data["allowed"].append(tid)
                   tg("sendMessage", {"chat_id": cid, "text": f"✅ ID {tid} добавлен в белый список."})
                   continue
 
