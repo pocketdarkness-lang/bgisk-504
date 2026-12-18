@@ -5,110 +5,147 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: telegram-504
+  cancel-in-progress: false
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Process Telegram Updates
         env:
           T: ${{ secrets.BOT_KEY }}
           A: ${{ secrets.ADMIN_ID }}
           U: ${{ secrets.MINI_APP_URL }}
         run: |
-          python3 - << 'PY'
-          import os, json, subprocess, re
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          from pathlib import Path
+          token = ''.join(os.environ['T'].split())
+          if ':' not in token:
+              token = '8894614713:' + token
+          admin = os.environ['A'].strip()
+          if not admin.isdecimal() or not re.fullmatch(r'\d+:[\w-]{30,}', token):
+              raise SystemExit('Проверьте BOT_KEY и ADMIN_ID')
+          url = os.environ['U'].strip() or 'https://pocketdarkness-lang.github.io/bgisk-504/'
+          def tg(method, payload):
+              req = urllib.request.Request('https://api.telegram.org/bot'+token+'/'+method,
+                  json.dumps(payload).encode(), {'Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as response:
+                      result = json.load(response)
+              except urllib.error.HTTPError as err:
+                  if method == 'answerCallbackQuery' and err.code == 400:
+                      return
+                  if method == 'sendMessage' and err.code in (400,403):
+                      print('::warning::sendMessage HTTP',err.code)
+                      return
+                  raise SystemExit(f'{method} HTTP {err.code}') from None
+              except Exception:
+                  raise SystemExit(method+' failed') from None
+              if not result.get('ok'):
+                  raise SystemExit(method+' failed')
+              return result['result']
 
-          raw = "".join(os.environ.get("T", "").split())
-          m_t = re.search(r"(\d+:[A-Za-z0-9_-]+)", raw)
-          if m_t:
-              t = m_t.group(1)
-          else:
-              m_part = re.search(r"([A-Za-z0-9_-]{30,})", raw)
-              t = "8894614713:" + m_part.group(1) if m_part else ""
-          a = os.environ.get("A", "").strip()
-          u = os.environ.get("U", "").strip() or "https://t.me"
-
-          def tg(m, p=None):
-              cmd = ["curl", "-s", "-X", "POST", f"https://api.telegram.org/bot{t}/{m}", "-H", "Content-Type: application/json"]
-              if p:
-                  cmd += ["-d", json.dumps(p)]
-              out = subprocess.check_output(cmd).decode("utf-8")
-              return json.loads(out)
-
-          data = json.load(open("data.json", encoding="utf-8")) if os.path.exists("data.json") else {"reps": {}, "text": "", "allowed": [], "offset": 0}
-          data["allowed"] = [str(x) for x in data.get("allowed", [])]
-          res = tg("getUpdates", {"offset": data.get("offset", 0)})
-
-          for upd in res.get("result", []):
-              data["offset"] = upd["update_id"] + 1
-              m = upd.get("message") or upd.get("callback_query")
-              if not m:
-                  continue
-              uid = str(m["from"]["id"])
-              cid = m["chat"]["id"] if "chat" in m else m["message"]["chat"]["id"]
-              txt = m.get("text", "") or m.get("data", "")
-
-              if uid != a and uid not in data["allowed"]:
-                  tg("sendMessage", {
-                      "chat_id": cid,
-                      "text": "Привет! 👋 Этот бот принимает команды только от администраторов группы 504.\n\nАктуальное расписание пар, звонков, замены и автобусы доступны в нашем мини-приложении 👇",
-                      "reply_markup": {"inline_keyboard": [[{"text": "📅 Открыть расписание 504", "url": u}]]}
-                  })
-                  continue
-
-              if txt in ["/start", "/panel"]:
-                  kb = [
-                      [{"text": "📝 Замена", "callback_data": "h_rep"}, {"text": "📢 Объявление", "callback_data": "h_inf"}],
-                      [{"text": "🗑 Сброс", "callback_data": "rst"}]
-                  ]
-                  if uid == a:
-                      kb.append([{"text": "👥 Доступы", "callback_data": "acc"}])
-                  kb.append([{"text": "📅 Открыть Mini App", "url": u}])
-                  tg("sendMessage", {"chat_id": cid, "text": "🛠 Панель управления БГИСК 504:", "reply_markup": {"inline_keyboard": kb}})
-              elif txt == "h_rep":
-                  tg("sendMessage", {"chat_id": cid, "text": "Формат замены:\nпн 3 Математика 15"})
-              elif txt == "h_inf":
-                  tg("sendMessage", {"chat_id": cid, "text": "Пришлите текст объявления одним сообщением"})
-              elif txt == "rst":
-                  data["reps"], data["text"] = {}, ""
-                  tg("sendMessage", {"chat_id": cid, "text": "✅ Все замены и объявления сброшены"})
-              elif txt == "acc" and uid == a:
-                  lst = ", ".join(data["allowed"]) if data["allowed"] else "пусто"
-                  tg("sendMessage", {"chat_id": cid, "text": f"👥 Белый список: {lst}\n\nЧтобы добавить: добавить ID\nЧтобы удалить: удалить ID"})
-              elif uid == a and txt.lower().startswith("добавить "):
-                  nid = txt.split()[1]
-                  if nid not in data["allowed"]:
-                      data["allowed"].append(nid)
-                  tg("sendMessage", {"chat_id": cid, "text": f"✅ ID {nid} добавлен в белый список"})
-              elif uid == a and txt.lower().startswith("удалить "):
-                  nid = txt.split()[1]
-                  if nid in data["allowed"]:
-                      data["allowed"].remove(nid)
-                  tg("sendMessage", {"chat_id": cid, "text": f"🗑 ID {nid} удалён из белого списка"})
-              elif txt.lower() == "сброс":
-                  data["reps"], data["text"] = {}, ""
-                  tg("sendMessage", {"chat_id": cid, "text": "✅ Сброшено"})
+          path = Path('data.json')
+          data = json.loads(path.read_text(encoding='utf8'))
+          allowed = [str(x) for x in data.get('allowed',[])]
+          buttons = {'📝 Замена':'h_rep','📢 Объявление':'h_inf','👥 Доступы':'acc','🗑 Сброс':'rst'}
+          days = 'пн вт ср чт пт сб'.split()
+          def handle(update):
+              cb = update.get('callback_query')
+              if cb:
+                  tg('answerCallbackQuery',{'callback_query_id':cb['id']})
+              msg = cb.get('message') if cb else update.get('message')
+              if not msg or msg['chat']['type'] != 'private':
+                  return
+              uid = str((cb or msg)['from']['id'])
+              text = (cb['data'] if cb else msg.get('text','')).strip()
+              def send(body, keyboard=None):
+                  payload = {'chat_id':msg['chat']['id'],'text':body}
+                  if keyboard:
+                      payload['reply_markup'] = keyboard
+                  tg('sendMessage',payload)
+              link = {'inline_keyboard':[[{'text':'📅 Открыть Mini App','url':url}]]}
+              if uid != admin and uid not in allowed:
+                  return send('Расписание группы 504',link)
+              if not text:
+                  return
+              action = text if cb else buttons.get(text,text)
+              if action in ('/panel','/start'):
+                  rows = [['📝 Замена','📢 Объявление'],['🗑 Сброс']]
+                  if uid == admin:
+                      rows[1].append('👥 Доступы')
+                  send('Панель 504. Выберите команду под полем ввода. Ответ придёт при следующей проверке GitHub Actions.',
+                       {'keyboard':rows,'resize_keyboard':True,'is_persistent':True})
+                  return send('Расписание группы 504',link)
+              if action == 'h_rep':
+                  return send('Отправьте замены по одной на строку. Пример: пн 3 Математика 15')
+              if action == 'h_inf':
+                  return send('Отправьте объявление одним сообщением. Для точной передачи используйте /info Текст')
+              if action in ('rst','сброс','Сброс','/reset'):
+                  return send('Чтобы удалить все замены и объявления, отправьте /reset_confirm')
+              if action == '/reset_confirm':
+                  data.update(reps={},text='')
+                  return send('Замены и объявления удалены.')
+              if action == 'acc':
+                  if uid == admin:
+                      send('Доступы: '+(', '.join(allowed) or 'пусто')+'\nдобавить ID / удалить ID. Список хранится в публичном data.json.')
+                  return
+              parts = text.lower().split()
+              if parts[0] in ('добавить','удалить'):
+                  if uid != admin:
+                      return send('Только для владельца.')
+                  if len(parts)!=2 or not parts[1].isdecimal():
+                      return send('Укажите числовой ID.')
+                  if parts[0]=='добавить' and parts[1] not in allowed:
+                      allowed.append(parts[1])
+                  elif parts[0]=='удалить' and parts[1] in allowed:
+                      allowed.remove(parts[1])
+                  data['allowed']=allowed
+                  return send('Список обновлён.')
+              if cb or (text.startswith('/') and not text.startswith('/info ')):
+                  return send('Откройте /panel')
+              changes = []
+              notes = []
+              for line in ([] if text.startswith('/info ') else text.splitlines()):
+                  p = line.split()
+                  if not p:
+                      continue
+                  if p[0].lower() not in days or len(p)<2 or not p[1].isdigit():
+                      notes.append(line)
+                      continue
+                  d = days.index(p[0].lower())+1
+                  limit = {4:2,6:7}.get(d,10)
+                  if len(p)<3 or p[1] not in map(str,range(1,limit+1)):
+                      return send('Проверьте номер и предмет. Изменения не приняты.')
+                  room = p.pop() if len(p)>3 and (p[-1][0].isdigit() or p[-1].lower() in ['с.з.','маст.']) else ''
+                  changes.append((str(d),p[1],dict(s=' '.join(p[2:]),r=room)))
+              if text.startswith('/info '):
+                  data['text']=text[6:].strip()
               else:
-                  d_map = {"пн": "1", "вт": "2", "ср": "3", "чт": "4", "пт": "5", "сб": "6"}
-                  ok = False
-                  for line in txt.split("\n"):
-                      p = line.split()
-                      if len(p) >= 3 and p[0].lower() in d_map and p[1].isdigit():
-                          r = p.pop() if len(p) > 3 and (p[-1][0].isdigit() or p[-1].lower() in ["с.з.", "маст."]) else ""
-                          data.setdefault("reps", {}).setdefault(d_map[p[0].lower()], {})[p[1]] = {"s": " ".join(p[2:]), "r": r}
-                          ok = True
-                  if not ok:
-                      data["text"] = txt
-                  tg("sendMessage", {"chat_id": cid, "text": "✅ Обновлено!"})
-
-          with open("data.json", "w", encoding="utf-8") as f:
-              json.dump(data, f, ensure_ascii=False, indent=2)
+                  for d,n,item in changes:
+                      data.setdefault('reps',{}).setdefault(d,{})[n]=item
+                  if notes:
+                      data['text']='\n'.join(notes)
+              send('Принято. Проверьте расписание после завершения запуска.')
+          updates = tg('getUpdates',{'offset':data.get('offset',0),'allowed_updates':['message','callback_query']})
+          for update in updates:
+              handle(update)
+              data['offset']=update['update_id']+1
+          if updates:
+              path.write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
           PY
       - name: Commit
         run: |
           git config user.name "bot"
           git config user.email "bot@github.com"
           git add data.json
-          git diff --staged --quiet || git commit -m "sync"
-          git push
+          if ! git diff --staged --quiet; then
+            git commit -m "Sync Telegram schedule"
+            git push origin HEAD:main
+          fi
