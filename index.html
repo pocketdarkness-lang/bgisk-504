@@ -110,6 +110,12 @@
   .btn { flex: 1; padding: 10px; border-radius: 10px; border: none; font-size: 13px; font-weight: 600; cursor: pointer; }
   .btn-primary { background: var(--accent); color: #fff; }
   .btn-secondary { background: #27272a; color: var(--text); }
+.modal{max-height:95vh;overflow:auto}
+.header,.card-head{flex-wrap:wrap;gap:6px}
+.bus-note,.lesson-subj,.info-banner,.bell-status,.room-badge{white-space:normal;overflow-wrap:anywhere}
+.bus-left,.bus-info,.lesson-left,.lesson-main{min-width:0}
+.lesson-right{max-width:35%}
+.info-banner{white-space:pre-wrap}
 </style>
 </head>
 <body>
@@ -281,8 +287,8 @@ const SCHEDULE = {
     { n: 2, s: "Физика", r: "32" },
     { n: 3, s: "Математика", r: "15" },
     { n: 4, s: "Математика", r: "15" },
-    { n: 5, s: "История Беларуси в кон-те всем истории", r: "14" },
-    { n: 6, s: "История Беларуси в кон-те всем истории", r: "14" }
+    { n: 5, s: "История Беларуси в контексте всемирной истории", r: "14" },
+    { n: 6, s: "История Беларуси в контексте всемирной истории", r: "14" }
   ]
 };
 
@@ -383,16 +389,42 @@ const GH_REPO = "bgisk-504";
 const GH_PATH = "data.json";
 
 let currentStop = 0;
-let selectedRoutes = JSON.parse(localStorage.getItem("selected_routes_504") || "{}");
-let selectedDay = new Date().getDay();
-if (selectedDay === 0) selectedDay = 1; // Sunday -> show Monday
-
-let cloudData = JSON.parse(localStorage.getItem("cached_504_data") || '{"reps":{},"text":""}');
+function localTime(){
+  const p = Object.fromEntries(zone.formatToParts(new Date()).map(x=>[x.type,x.value]));
+  return new Date(+p.year,p.month-1,+p.day,+p.hour,+p.minute,+p.second);
+}
+const zone = new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Minsk",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric",hourCycle:"h23"});
+function read(key){try{return localStorage.getItem(key)}catch{return null}}
+function save(key,value){try{localStorage.setItem(key,value);return true}catch{return false}}
+function validSlot(d,n){
+  return /^[1-6]$/.test(d) && /^(10|[1-9])$/.test(n) && n <= (d==4?2:d==6?7:10);
+}
+function normalize(data){
+  const obj=x=>x && typeof x==="object" && !Array.isArray(x);
+  if(!obj(data)||(!("reps" in data)&&!("text" in data))||!obj(data.reps??{})||typeof (data.text??"")!=="string") throw Error("Неверный формат data.json");
+  const reps=data.reps??{};
+  for(const [d,day] of Object.entries(reps)){
+    if(!obj(day))throw Error("Неверный день");
+    for(const [n,v] of Object.entries(day)){
+      if(!validSlot(d,n)||typeof v?.s!=="string"||!v.s.trim()||!["string","number"].includes(typeof(v.r??""))) throw Error("Неверная замена");
+    }
+  }
+  return {...data,reps,text:data.text??""};
+}
+function escapeText(v){const node=document.createElement("span");node.textContent=String(v);return node.innerHTML}
+let selectedRoutes={},cloudData={reps:{},text:""},cached=false;
+try{
+  const filters=JSON.parse(read("selected_routes_504"));
+  for(const id of [0,1])if(Array.isArray(filters?.[id]))selectedRoutes[id]=filters[id];
+}catch{}
+try{cloudData=normalize(JSON.parse(read("cached_504_data")));cached=true}catch{}
+let selectedDay=localTime().getDay()||1;
+let revision=0,busy=false;
 let tapCount = 0, tapTimer = null;
 
 function initAdminUI() {
-  const tgToken = localStorage.getItem("tg_bot_token");
-  const ghToken = localStorage.getItem("gh_pat_token");
+  const tgToken = read("tg_bot_token");
+  const ghToken = read("gh_pat_token");
   if (tgToken || ghToken || window.location.search.includes("admin=1")) {
     document.getElementById("gearBtn").classList.remove("hidden");
     document.getElementById("syncBtn").classList.remove("hidden");
@@ -412,9 +444,9 @@ function handleClockTap() {
 }
 
 function openAdmin() {
-  document.getElementById("tgTokenInput").value = localStorage.getItem("tg_bot_token") || "";
-  document.getElementById("ghTokenInput").value = localStorage.getItem("gh_pat_token") || "";
-  document.getElementById("adminIdInput").value = localStorage.getItem("tg_admin_id") || "";
+  document.getElementById("tgTokenInput").value = read("tg_bot_token") || "";
+  document.getElementById("ghTokenInput").value = read("gh_pat_token") || "";
+  document.getElementById("adminIdInput").value = read("tg_admin_id") || "";
   document.getElementById("adminMsg").textContent = "";
   document.getElementById("adminModal").classList.remove("hidden");
 }
@@ -427,6 +459,11 @@ function saveAdmin() {
   const tg = document.getElementById("tgTokenInput").value.trim();
   const gh = document.getElementById("ghTokenInput").value.trim();
   const adminId = document.getElementById("adminIdInput").value.trim();
+  if ((tg||gh) && (!tg||!gh||!/^\d+$/.test(adminId))) {
+    document.getElementById("adminMsg").textContent="Укажите оба токена и числовой Telegram ID.";return;
+  }
+  try {
+  if (tg!==read("tg_bot_token")) localStorage.removeItem("tg_offset");
   if (tg) localStorage.setItem("tg_bot_token", tg);
   else localStorage.removeItem("tg_bot_token");
   if (gh) localStorage.setItem("gh_pat_token", gh);
@@ -434,41 +471,56 @@ function saveAdmin() {
   if (adminId) localStorage.setItem("tg_admin_id", adminId);
   else localStorage.removeItem("tg_admin_id");
   document.getElementById("adminMsg").textContent = "✅ Сохранено! Теперь можно нажать 🔄.";
+  }catch{document.getElementById("adminMsg").textContent="Хранилище недоступно";return}
   setTimeout(closeAdmin, 800);
 }
 
 async function fetchCloudData() {
+  const version=++revision;
   const badge = document.getElementById("cloudStatus");
   try {
     const url = `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/${GH_PATH}?t=${Date.now()}`;
     const res = await fetch(url, { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const json = await res.json();
-    cloudData = { reps: json.reps || {}, text: json.text || "" };
-    localStorage.setItem("cached_504_data", JSON.stringify(cloudData));
+    if(version!==revision)return;
+    cloudData=normalize(json);cached=true;
+    save("cached_504_data", JSON.stringify(cloudData));
     badge.textContent = "Облако ✅";
     badge.className = "badge badge-cloud";
   } catch (e) {
-    badge.textContent = "Офлайн-кэш";
+    if(version!==revision)return;
+    badge.textContent = cached?"Офлайн-кэш":"Базовое расписание";
     badge.className = "badge badge-cache";
   }
   renderSchedule();
 }
 
 async function syncTelegramToGitHub() {
-  const tgToken = localStorage.getItem("tg_bot_token");
-  const ghToken = localStorage.getItem("gh_pat_token");
-  const allowedAdminId = (localStorage.getItem("tg_admin_id") || "").trim();
+  const tgToken = read("tg_bot_token");
+  const ghToken = read("gh_pat_token");
+  const allowedAdminId = (read("tg_admin_id") || "").trim();
   const badge = document.getElementById("cloudStatus");
-  if (!tgToken || !ghToken) {
+  if(busy)return;
+  if (!tgToken || !ghToken || !/^\d+$/.test(allowedAdminId)) {
     openAdmin();
     return;
   }
+  busy=true;revision++;
+  const button=document.getElementById("syncBtn");
+  button.disabled=true;
   badge.textContent = "Синхронизация...";
   badge.className = "badge badge-cache";
 
   try {
-    const offset = parseInt(localStorage.getItem("tg_offset") || "0", 10);
+    const apiUrl = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${GH_PATH}`;
+    const getFile=await fetch(apiUrl+"?ref=main",{cache:"no-store",headers:{Authorization:`Bearer ${ghToken}`}});
+    if(!getFile.ok && getFile.status!==404)throw Error("GitHub GET "+getFile.status);
+    const fileInfo=getFile.ok?await getFile.json():null;
+    const sha=fileInfo?.sha;
+    if(getFile.ok && (!sha||!fileInfo.content))throw Error("Не удалось прочитать data.json");
+    const draft=fileInfo?normalize(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(fileInfo.content),c=>c.charCodeAt(0))))):{reps:{},text:""};
+    const offset = Number(read("tg_offset"))||0;
     const tgRes = await fetch(`https://api.telegram.org/bot${tgToken}/getUpdates?offset=${offset}`);
     const tgJson = await tgRes.json();
     if (!tgJson.ok) throw new Error("Ошибка Telegram API");
@@ -491,21 +543,21 @@ async function syncTelegramToGitHub() {
         if (text.startsWith("/")) return;
 
         if (text.toLowerCase() === "сброс") {
-          cloudData = { reps: {}, text: "" };
+          draft.reps={};draft.text="";
           updated = true;
           return;
         }
 
         const dayMap = { "пн": 1, "вт": 2, "ср": 3, "чт": 4, "пт": 5, "сб": 6 };
         const lines = text.split("\n");
-        let parsedAny = false;
+        const notes=[];
 
         lines.forEach(line => {
           const parts = line.trim().split(/\s+/);
           if (parts.length >= 3 && dayMap[parts[0].toLowerCase()]) {
             const d = dayMap[parts[0].toLowerCase()];
-            const n = parseInt(parts[1], 10);
-            if (n >= 1 && n <= 10) {
+            const n = Number(parts[1]);
+            if (validSlot(d,n)) {
               const rest = parts.slice(2);
               let r = "", s = "";
               const last = rest[rest.length - 1];
@@ -515,31 +567,19 @@ async function syncTelegramToGitHub() {
               } else {
                 s = rest.join(" ");
               }
-              if (!cloudData.reps[d]) cloudData.reps[d] = {};
-              cloudData.reps[d][n] = { s, r };
-              parsedAny = true;
+              if (!draft.reps[d]) draft.reps[d] = {};
+              draft.reps[d][n] = { s, r };
+              return;
             }
           }
+          if(line.trim())notes.push(line.trim());
         });
-
-        if (!parsedAny) {
-          cloudData.text = text;
-        }
+        if(notes.length)draft.text=notes.join("\n");
         updated = true;
       });
-      localStorage.setItem("tg_offset", String(maxUpdateId));
     }
-
     if (updated) {
-      // Get current SHA of data.json
-      const apiUrl = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/contents/${GH_PATH}`;
-      const getFile = await fetch(apiUrl, {
-        headers: { "Authorization": `Bearer ${ghToken}`, "Accept": "application/vnd.github+json" }
-      });
-      const fileInfo = await getFile.json();
-      const sha = fileInfo.sha;
-
-      const contentStr = JSON.stringify(cloudData, null, 2);
+      const contentStr = JSON.stringify(draft, null, 2);
       const b64 = btoa(unescape(encodeURIComponent(contentStr)));
 
       const putRes = await fetch(apiUrl, {
@@ -552,12 +592,15 @@ async function syncTelegramToGitHub() {
         body: JSON.stringify({
           message: "Update 504 schedule",
           content: b64,
-          sha: sha
+          branch:"main", sha
         })
       });
       if (!putRes.ok) throw new Error("GitHub PUT " + putRes.status);
-      localStorage.setItem("cached_504_data", JSON.stringify(cloudData));
     }
+    if(!fileInfo&&!updated)throw Error("data.json не найден");
+    cloudData=draft;cached=true;
+    save("cached_504_data",JSON.stringify(draft));
+    if(!save("tg_offset",String(maxUpdateId)))throw Error("Не удалось сохранить позицию Telegram");
 
     badge.textContent = "Облако ✅";
     badge.className = "badge badge-cloud";
@@ -566,7 +609,7 @@ async function syncTelegramToGitHub() {
     badge.textContent = "Ошибка синхр.";
     badge.className = "badge badge-cache";
     alert("Ошибка синхронизации: " + err.message);
-  }
+  } finally {busy=false;button.disabled=false;updateBellCountdown();renderSchedule()}
 }
 
 // ==================== RENDER BUSES ====================
@@ -588,13 +631,14 @@ function toggleRouteFilter(num) {
     if (i >= 0) arr.splice(i, 1);
     else arr.push(num);
   }
-  localStorage.setItem("selected_routes_504", JSON.stringify(selectedRoutes));
+  save("selected_routes_504", JSON.stringify(selectedRoutes));
   renderBuses();
 }
 
 function renderBuses() {
-  const now = new Date();
-  const day = now.getDay();
+  const now = localTime();
+  const mins=now.getHours()*60+now.getMinutes();
+  const day=(now.getDay()+(mins<240?6:0))%7;
   const isWknd = (day === 0 || day === 6);
 
   const dayBadge = document.getElementById("busDayBadge");
@@ -606,13 +650,17 @@ function renderBuses() {
     dayBadge.className = "badge badge-work";
   }
 
-  const routes = BUS_DATA[currentStop][isWknd ? "wknd" : "work"];
-  const activeFilter = selectedRoutes[currentStop] || [];
-
-  // Render filter pills
+  const primary=BUS_DATA[currentStop][isWknd?"wknd":"work"];
+  const next=BUS_DATA[currentStop][[0,6].includes((day+1)%7)?"wknd":"work"];
+  const routes=primary.map(r=>({...r,times:r.times.filter(t=>mins>=240||parseHm(t.slice(0,5))<240)}));
+  if(mins<240)for(const r of next){
+    const times=r.times.filter(t=>parseHm(t.slice(0,5))>=240 && parseHm(t.slice(0,5))<=mins+240);
+    if(times.length)routes.push({...r,times});
+  }
+  const activeFilter=(selectedRoutes[currentStop]||[]).filter(num=>routes.some(r=>r.num===num));
   const filterRow = document.getElementById("busFilterRow");
   let pillsHtml = `<div class="pill ${activeFilter.length === 0 ? 'active' : ''}" onclick="toggleRouteFilter('ALL')">Все</div>`;
-  routes.forEach(r => {
+  Array.from(new Map(routes.map(r=>[r.num,r])).values()).forEach(r => {
     const isAct = activeFilter.includes(r.num);
     pillsHtml += `<div class="pill ${isAct ? 'active' : ''}" onclick="toggleRouteFilter('${r.num}')">${r.num}</div>`;
   });
@@ -703,7 +751,7 @@ function formatCountdown(secLeft) {
 }
 
 function updateBellCountdown() {
-  const now = new Date();
+  const now = localTime();
   const realDay = now.getDay();
   const statusEl = document.getElementById("bellStatus");
   const timerEl = document.getElementById("bellTimer");
@@ -715,7 +763,11 @@ function updateBellCountdown() {
   }
 
   const curSec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
-  const lessons = SCHEDULE[realDay] || [];
+  const lessons = [...SCHEDULE[realDay]];
+  for(const n of Object.keys(cloudData.reps[realDay]||{}).map(Number)){
+    if(!lessons.some(l=>l.n===n))lessons.push({n});
+  }
+  lessons.sort((a,b)=>a.n-b.n);
   const bells = (realDay === 6) ? BELLS_SATURDAY : BELLS_WEEKDAY;
 
   // Build intervals for today's actual lessons
@@ -779,7 +831,7 @@ function renderSchedule() {
     infoEl.classList.add("hidden");
   }
 
-  const now = new Date();
+  const now = localTime();
   const realDay = now.getDay();
   const curMins = now.getHours() * 60 + now.getMinutes();
 
@@ -825,13 +877,13 @@ function renderSchedule() {
         <div class="lesson-left">
           <div class="lesson-num">${num}</div>
           <div class="lesson-main">
-            <div class="lesson-subj">${subj}</div>
+            <div class="lesson-subj">${escapeText(subj)}</div>
             <div class="lesson-time">${timeStr}</div>
             ${oldText ? `<div class="lesson-old">${oldText}</div>` : ""}
           </div>
         </div>
         <div class="lesson-right">
-          <span class="room-badge">${room}</span>
+          <span class="room-badge">${escapeText(room)}</span>
           ${isNow ? `<span class="tag-now">СЕЙЧАС</span>` : ""}
           ${rep ? `<span class="tag-rep">ЗАМЕНА</span>` : ""}
         </div>
@@ -839,16 +891,13 @@ function renderSchedule() {
     `;
   });
 
-  if (hasLunch && !lunchInserted) {
-    html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`;
-  }
-
   listEl.innerHTML = html;
 }
 
 // ==================== CLOCK & INIT ====================
+let lastMinute, lastDate;
 function tick() {
-  const now = new Date();
+  const now = localTime();
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   document.getElementById("clock").textContent = `${hh}:${mm}`;
@@ -857,18 +906,17 @@ function tick() {
   const months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   document.getElementById("dateStr").textContent = `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]}`;
 
+  if(lastDate!==now.toDateString()){lastDate=now.toDateString();selectedDay=now.getDay()||1;lastMinute=null}
+  if(lastMinute!==hh+mm){lastMinute=hh+mm;renderBuses();renderSchedule()}
   updateBellCountdown();
 }
 
 initAdminUI();
 tick();
-renderBuses();
-renderSchedule();
 fetchCloudData();
 
 setInterval(tick, 1000);
-setInterval(renderBuses, 30000);
-setInterval(renderSchedule, 30000);
+document.addEventListener("visibilitychange",tick);
 </script>
 </body>
 </html>
