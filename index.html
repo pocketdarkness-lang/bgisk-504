@@ -243,6 +243,22 @@ const BELLS_SATURDAY = {
   7: ["13:45", "14:30"]
 };
 
+
+// Теоретические занятия группы 504, приказ на 14–28 декабря 2026 г.
+function december504(at=new Date()){
+  const minsk=new Date(at.getTime()+10800000).toISOString().slice(0,10);
+  return minsk>='2026-12-14' && minsk<='2026-12-28';
+}
+function bells504(day,temporary=december504()){
+  if(day===6)return temporary?{...BELLS_SATURDAY,8:['14:40','15:25']}:BELLS_SATURDAY;
+  return temporary?{...BELLS_WEEKDAY,5:['12:40','13:25']}:BELLS_WEEKDAY;
+}
+function lunch504(day,temporary=december504()){
+  if(!day||day===4||day===6)return null;
+  const after=temporary?4:5, bells=bells504(day,temporary);
+  return {after,start:bells[after][1],end:bells[after+1][0]};
+}
+
 // Exact Schedule for Group 504 (II course, I semester 2026/2027)
 const SCHEDULE = {
   1: [ // Понедельник
@@ -397,7 +413,7 @@ const zone = new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Minsk",year:"nume
 function read(key){try{return localStorage.getItem(key)}catch{return null}}
 function save(key,value){try{localStorage.setItem(key,value);return true}catch{return false}}
 function validSlot(d,n){
-  return /^[1-6]$/.test(d) && /^(10|[1-9])$/.test(n) && n <= (d==4?2:d==6?7:10);
+  return /^[1-6]$/.test(d) && /^(10|[1-9])$/.test(n) && n <= (d==4?2:d==6?8:10);
 }
 function normalize(data){
   const obj=x=>x && typeof x==="object" && !Array.isArray(x);
@@ -768,7 +784,7 @@ function updateBellCountdown() {
     if(!lessons.some(l=>l.n===n))lessons.push({n});
   }
   lessons.sort((a,b)=>a.n-b.n);
-  const bells = (realDay === 6) ? BELLS_SATURDAY : BELLS_WEEKDAY;
+  const bells = bells504(realDay);
 
   // Build intervals for today's actual lessons
   let intervals = [];
@@ -806,8 +822,9 @@ function updateBellCountdown() {
     if (i + 1 < intervals.length) {
       const next = intervals[i + 1];
       if (curSec >= cur.end && curSec < next.start) {
-        const isLunch = (realDay !== 6 && realDay !== 4 && cur.n === 5 && next.n === 6);
-        statusEl.textContent = isLunch ? `🍽 Обед • до 6 урока:` : `🔔 Перемена • до ${next.n} урока:`;
+        const lunch=lunch504(realDay);
+        const isLunch=lunch && curSec>=parseHm(lunch.start)*60 && curSec<parseHm(lunch.end)*60;
+        statusEl.textContent = isLunch ? `🍽 Обед • до ${next.n} урока:` : `🔔 Перемена • до ${next.n} урока:`;
         timerEl.textContent = formatCountdown(next.start - curSec);
         return;
       }
@@ -837,7 +854,7 @@ function renderSchedule() {
 
   const baseList = SCHEDULE[selectedDay] || [];
   const dayReps = cloudData.reps[selectedDay] || {};
-  const bells = (selectedDay === 6) ? BELLS_SATURDAY : BELLS_WEEKDAY;
+  const bells = bells504(selectedDay);
 
   // Merge base lessons with any replacement lesson numbers
   const lessonNums = new Set(baseList.map(x => x.n));
@@ -847,12 +864,12 @@ function renderSchedule() {
   const listEl = document.getElementById("lessonList");
   let html = ""; window._lunchDone = false;
   let lunchInserted = false;
-  const hasLunch = (selectedDay >= 1 && selectedDay <= 5 && selectedDay !== 4);
+  const lunch=lunch504(selectedDay);
 
   sortedNums.forEach(num => {
-    // Insert lunch banner after 5th lesson on Mon, Tue, Wed, Fri
-    if (hasLunch && !lunchInserted && num > 5) {
-      html += `<div class="lunch-row">🍽 Обеденный перерыв • 12:40 – 13:35</div>`;
+    if(!bells[num] && !baseList.find(l=>l.n===num)?.customTime)return;
+    if (lunch && !lunchInserted && num > lunch.after) {
+      html += `<div class="lunch-row">🍽 Обеденный перерыв • ${lunch.start} – ${lunch.end}</div>`;
       lunchInserted = true;
     }
 
