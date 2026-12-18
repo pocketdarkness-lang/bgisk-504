@@ -335,17 +335,18 @@ jobs:
               path=Path(tmp)/'secrets.json'
               path.write_text(json.dumps(dict(BOT_KEY=token,ADMIN_ID=admin,HOOK_SECRET=hook)))
               result=subprocess.run(['npx','--yes','wrangler@4','deploy','--secrets-file',str(path)],stdout=subprocess.PIPE,text=True)
-              print(result.stdout)
+              print(result.stdout,flush=True)
               result.check_returncode()
           match=re.search(r'https://bgisk-504\.[\w-]+\.workers\.dev',result.stdout)
           if not match:raise SystemExit('Не найден адрес workers.dev. Проверьте поддомен Cloudflare.')
           url=match[0]
           for i in range(15):
               try:
-                  with urllib.request.urlopen(url+'/data.json',timeout=6) as res:
+                  check=urllib.request.Request(url+'/data.json',headers={'User-Agent':'BGISK-504-Deployment/1.0','Accept':'application/json'})
+                  with urllib.request.urlopen(check,timeout=8) as res:
                       actual=json.load(res)
                   if isinstance(actual.get('reps'),dict) and isinstance(actual.get('text'),str):break
-              except Exception:pass
+              except Exception as e:print("Check",i+1,type(e).__name__,getattr(e,"code",""),flush=True)
               time.sleep(4)
           else:raise SystemExit('Сайт Cloudflare ещё не доступен. Проверьте workers.dev и повторите запуск.')
           api('setWebhook',url=url+'/telegram',secret_token=hook,allowed_updates=['message','callback_query'],max_connections=1,drop_pending_updates=False)
